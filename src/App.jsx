@@ -3,7 +3,7 @@ import { DollarSign, TrendingUp, Users, Settings, LogOut, Menu, X, RefreshCw, Cl
 import axios from 'axios';
 import './styles.css';
 
-const API_URL = 'http://localhost:5000/api';
+const API_URL = 'https://sharedpaid-backend.onrender.com/api';
 
 axios.defaults.baseURL = API_URL;
 
