@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { DollarSign, TrendingUp, Users, Settings, LogOut, Menu, X, RefreshCw, Clock, CheckCircle } from 'lucide-react';
+import { DollarSign, TrendingUp, Users, Settings, LogOut, Menu, X, RefreshCw, Clock, CheckCircle, Copy, AlertCircle} from 'lucide-react';
 import axios from 'axios';
 import './styles.css';
 
@@ -36,6 +36,7 @@ const App = () => {
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [showDepositModal, setShowDepositModal] = useState(false);
   const [showWithdrawModal, setShowWithdrawModal] = useState(false);
+  const [activePayment, setActivePayment] = useState(null);
 
   const plans = {
     gold: { name: 'Gold', min: 50, roi: 30, color: 'gold' },
@@ -422,471 +423,880 @@ const App = () => {
   };
 
   const RegisterPage = () => {
-    const [formData, setFormData] = useState({
-      name: '',
-      email: '',
-      password: '',
-      confirmPassword: ''
+  const [formData, setFormData] = useState({
+    name: '',
+    email: '',
+    password: '',
+    confirmPassword: '',
+    referralCode: '' // ADD THIS
+  });
+
+  // ADD: Get referral code from URL on component mount
+  useEffect(() => {
+    const urlParams = new URLSearchParams(window.location.search);
+    const refCode = urlParams.get('ref');
+    if (refCode) {
+      setFormData(prev => ({ ...prev, referralCode: refCode }));
+    }
+  }, []);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (formData.password !== formData.confirmPassword) {
+      showMessage('Passwords do not match', true);
+      return;
+    }
+    handleRegister(formData);
+  };
+
+  return (
+    <div className="gradient-bg auth-container">
+      <div className="card auth-card">
+        <div className="auth-icon">
+          <TrendingUp color="#EAB308" size={48} />
+        </div>
+        <h2 className="auth-title">Create Account</h2>
+        
+        {error && (
+          <div className="alert alert-error">
+            {error}
+          </div>
+        )}
+        
+        <form onSubmit={handleSubmit}>
+          <div className="form-stack">
+            <input
+              type="text"
+              placeholder="Full Name"
+              value={formData.name}
+              onChange={(e) => setFormData({...formData, name: e.target.value})}
+              className="input"
+              required
+            />
+            <input
+              type="email"
+              placeholder="Email"
+              value={formData.email}
+              onChange={(e) => setFormData({...formData, email: e.target.value})}
+              className="input"
+              required
+            />
+            <input
+              type="password"
+              placeholder="Password"
+              value={formData.password}
+              onChange={(e) => setFormData({...formData, password: e.target.value})}
+              className="input"
+              required
+            />
+            <input
+              type="password"
+              placeholder="Confirm Password"
+              value={formData.confirmPassword}
+              onChange={(e) => setFormData({...formData, confirmPassword: e.target.value})}
+              className="input"
+              required
+            />
+            {/* ADD THIS INPUT: */}
+            <input
+              type="text"
+              placeholder="Referral Code (Optional)"
+              value={formData.referralCode}
+              onChange={(e) => setFormData({...formData, referralCode: e.target.value.toUpperCase()})}
+              className="input"
+              maxLength={8}
+              style={{ textTransform: 'uppercase' }}
+            />
+            <button 
+              type="submit" 
+              disabled={loading}
+              className="btn btn-primary btn-full"
+            >
+              {loading ? 'Creating Account...' : 'Register'}
+            </button>
+          </div>
+        </form>
+
+        <div className="auth-footer">
+          <span className="text-gray">Already have an account? </span>
+          <button onClick={() => setCurrentView('login')} className="btn-link">
+            Login
+          </button>
+        </div>
+        <div className="auth-footer">
+          <button onClick={() => setCurrentView('landing')} className="btn-text">
+            Back to Home
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const UserDashboard = ({ activePayment, setActivePayment }) =>{
+const [depositAmount, setDepositAmount] = useState('');
+const [selectedPlan, setSelectedPlan] = useState('gold');
+const [withdrawAmount, setWithdrawAmount] = useState('');
+const [walletAddress, setWalletAddress] = useState(user?.walletAddress || '');
+const [checkingPayment, setCheckingPayment] = useState(false);
+
+const activeInvestment = investments.find(inv => inv.status === 'active');
+const currentBalance = user?.balance || 0;
+
+const [referrals, setReferrals] = useState([]);
+const [showReferralModal, setShowReferralModal] = useState(false);
+
+//Referrals
+useEffect(() => {
+  if (user) {
+    fetchReferrals();
+  }
+}, [user]);
+
+const fetchReferrals = async () => {
+  try {
+    const response = await axios.get('/referrals');
+    setReferrals(response.data.referrals);
+  } catch (error) {
+    console.error('Fetch referrals error:', error);
+  }
+};
+
+const copyReferralLink = () => {
+  const referralLink = `${window.location.origin}/?ref=${user?.referralCode}`;
+  navigator.clipboard.writeText(referralLink);
+  showMessage('Referral link copied!');
+};
+
+const copyReferralCode = () => {
+  navigator.clipboard.writeText(user?.referralCode);
+  showMessage('Referral code copied!');
+};
+// FIXED handleDeposit - Replace in your App.jsx UserDashboard component
+
+const handleDeposit = async () => {
+  // Validation
+  if (!depositAmount || Number(depositAmount) < plans[selectedPlan].min) {
+    showMessage(`Minimum investment for ${plans[selectedPlan].name} plan is $${plans[selectedPlan].min}`, true);
+    return;
+  }
+
+  setLoading(true);
+  setError('');
+  
+  try {
+    console.log('='.repeat(80));
+    console.log('🚀 FRONTEND: Creating investment');
+    console.log('='.repeat(80));
+    console.log('📤 Request data:', { 
+      plan: selectedPlan, 
+      amount: Number(depositAmount) 
+    });
+    console.log('📤 Endpoint:', `${axios.defaults.baseURL}/investments/create`);
+    
+    // Make the API call
+    const response = await axios.post('/investments/create', {
+      plan: selectedPlan,
+      amount: Number(depositAmount)
     });
 
-    const handleSubmit = (e) => {
-      e.preventDefault();
-      if (formData.password !== formData.confirmPassword) {
-        showMessage('Passwords do not match', true);
+    console.log('📥 Response received:', response.data);
+    console.log('📥 Response status:', response.status);
+    
+    // Log what fields are in the response
+    const responseKeys = Object.keys(response.data.payment || {});
+    console.log('📊 Response contains fields:', responseKeys);
+    
+    // CHECK FOR INVOICE (THIS SHOULD NOT EXIST!)
+    if (response.data.payment?.invoiceId || response.data.payment?.invoiceUrl) {
+      console.error('❌❌❌ FRONTEND RECEIVED INVOICE! ❌❌❌');
+      console.error('invoiceId:', response.data.payment.invoiceId);
+      console.error('invoiceUrl:', response.data.payment.invoiceUrl);
+      console.error('This means the BACKEND is still creating invoices!');
+      showMessage('ERROR: Backend is creating invoices instead of payments. Check backend code!', true);
+      setShowDepositModal(false);
+      return;
+    }
+    
+    // CHECK FOR PAYMENT (THIS IS WHAT WE WANT!)
+    if (response.data.payment?.paymentId && !response.data.payment?.invoiceId) {
+      console.log('✅ Correct response: PAYMENT (not invoice)');
+      console.log('✅ Payment ID:', response.data.payment.paymentId);
+      console.log('✅ Pay Address:', response.data.payment.payAddress);
+      console.log('✅ Pay Currency:', response.data.payment.payCurrency);
+    }
+
+    // Handle successful payment creation
+    if (response.data.success && response.data.payment) {
+      const payment = response.data.payment;
+      
+      console.log('✅ Payment object received:', payment);
+      
+      // Check if we have all required payment details
+      if (!payment.payAddress) {
+        console.warn('⚠️ No payAddress in response');
+        showMessage('Payment created but address not ready. Please check your transactions in a moment.', true);
+        setShowDepositModal(false);
+        setDepositAmount('');
+        fetchUserData();
         return;
       }
-      handleRegister(formData);
-    };
+      
+      // Validate it's USDT
+      const currency = (payment.payCurrency || '').toLowerCase();
+      if (!currency.includes('usdt')) {
+        console.error('❌ Wrong currency:', payment.payCurrency);
+        showMessage(`Warning: Received ${payment.payCurrency} instead of USDT. Payment ID: ${payment.paymentId}. Contact support.`, true);
+        setShowDepositModal(false);
+        return;
+      }
+      
+      // All good - show payment modal
+      console.log('✅ Opening payment modal with details:', {
+        paymentId: payment.paymentId,
+        payAddress: payment.payAddress,
+        payAmount: payment.payAmount,
+        payCurrency: payment.payCurrency
+      });
+      
+      setActivePayment(payment);
+      setShowDepositModal(false);
+      setDepositAmount('');
+      showMessage('Payment created! Complete the USDT transfer to activate your investment.');
 
-    return (
-      <div className="gradient-bg auth-container">
-        <div className="card auth-card">
-          <div className="auth-icon">
-            <TrendingUp color="#EAB308" size={48} />
-          </div>
-          <h2 className="auth-title">Create Account</h2>
-          
-          {error && (
-            <div className="alert alert-error">
-              {error}
-            </div>
-          )}
-          
-          <form onSubmit={handleSubmit}>
-            <div className="form-stack">
-              <input
-                type="text"
-                placeholder="Full Name"
-                value={formData.name}
-                onChange={(e) => setFormData({...formData, name: e.target.value})}
-                className="input"
-                required
-              />
-              <input
-                type="email"
-                placeholder="Email"
-                value={formData.email}
-                onChange={(e) => setFormData({...formData, email: e.target.value})}
-                className="input"
-                required
-              />
-              <input
-                type="password"
-                placeholder="Password"
-                value={formData.password}
-                onChange={(e) => setFormData({...formData, password: e.target.value})}
-                className="input"
-                required
-              />
-              <input
-                type="password"
-                placeholder="Confirm Password"
-                value={formData.confirmPassword}
-                onChange={(e) => setFormData({...formData, confirmPassword: e.target.value})}
-                className="input"
-                required
-              />
-              <button 
-                type="submit" 
-                disabled={loading}
-                className="btn btn-primary btn-full"
-              >
-                {loading ? 'Creating Account...' : 'Register'}
-              </button>
-            </div>
-          </form>
+      console.log('='.repeat(80));
+      
+    } else if (response.status === 202) {
+      // Payment created but address not ready
+      console.log('⏳ Payment pending (202)');
+      showMessage('Payment is being processed. Please check your transactions page in a moment.', false);
+      setShowDepositModal(false);
+      setDepositAmount('');
+      fetchUserData();
+      
+    } else {
+      // Unexpected response
+      console.error('❌ Unexpected response structure:', response.data);
+      showMessage('Payment created but with issues. Please check your transactions or contact support.', true);
+      setShowDepositModal(false);
+    }
+    
+  } catch (error) {
+    console.error('='.repeat(80));
+    console.error('❌ DEPOSIT ERROR:');
+    console.error('Error message:', error.message);
+    console.error('Error response:', error.response?.data);
+    console.error('Error status:', error.response?.status);
+    console.error('Full error:', error);
+    console.error('='.repeat(80));
+    
+    // Extract error message
+    let errorMsg = 'Failed to create payment';
+    
+    if (error.response?.data?.error) {
+      errorMsg = error.response.data.error;
+    } else if (error.response?.data?.details) {
+      errorMsg = error.response.data.details;
+    } else if (error.response?.data?.message) {
+      errorMsg = error.response.data.message;
+    } else if (error.message) {
+      errorMsg = error.message;
+    }
+    
+    // Show detailed error for debugging
+    if (error.response?.data?.code) {
+      errorMsg += ` (Code: ${error.response.data.code})`;
+    }
+    
+    showMessage(errorMsg, true);
+    
+  } finally {
+    setLoading(false);
+  }
+};
+ const handleWithdraw = async () => {
+    if (!walletAddress) {
+      showMessage('Please enter your wallet address', true);
+      return;
+    }
 
-          <div className="auth-footer">
-            <span className="text-gray">Already have an account? </span>
-            <button onClick={() => setCurrentView('login')} className="btn-link">
-              Login
-            </button>
-          </div>
-          <div className="auth-footer">
-            <button onClick={() => setCurrentView('landing')} className="btn-text">
-              Back to Home
+    if (Number(withdrawAmount) < 10) {
+      showMessage('Minimum withdrawal amount is $10', true);
+      return;
+    }
+
+    if (Number(withdrawAmount) > currentBalance) {
+      showMessage('Insufficient balance', true);
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await axios.post('/transactions/withdraw', {
+        amount: Number(withdrawAmount),
+        walletAddress
+      });
+
+      showMessage('Withdrawal request submitted successfully!');
+      setShowWithdrawModal(false);
+      setWithdrawAmount('');
+      fetchUserData();
+      fetchCurrentUser();
+    } catch (error) {
+      showMessage(error.response?.data?.error || 'Failed to process withdrawal', true);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const checkPaymentStatus = async () => {
+  if (!activePayment?.transactionId) return;
+  
+  setCheckingPayment(true);
+  try {
+    const response = await axios.post(`/transactions/check-payment/${activePayment.transactionId}`);
+    
+    if (response.data.success && response.data.status === 'completed') {
+      showMessage('Payment confirmed! Your investment is now active.');
+      setActivePayment(null);
+      fetchUserData();
+      fetchCurrentUser();
+    } else {
+      showMessage(response.data.message || 'Payment not confirmed yet. Please wait...');
+    }
+  } catch (error) {
+    showMessage(error.response?.data?.error || 'Failed to check payment status', true);
+  } finally {
+    setCheckingPayment(false);
+  }
+};
+
+const copyToClipboard = (text) => {
+  navigator.clipboard.writeText(text);
+  showMessage('Copied to clipboard!');
+};
+  return (
+    <div className="gradient-bg">
+      <nav className="navbar">
+        <div className="navbar-container">
+          <div className="navbar-content">
+            <div className="navbar-brand">
+              <TrendingUp color="#EAB308" size={32} />
+              <span className="brand-text">User Dashboard</span>
+            </div>
+            <button onClick={handleLogout} className="btn btn-primary flex items-center gap-1">
+              <LogOut size={20} />
+              <span>Logout</span>
             </button>
           </div>
         </div>
+      </nav>
+
+      <div className="container section">
+        {success && (
+          <div className="alert alert-success">
+            <CheckCircle size={20} />
+            {success}
+          </div>
+        )}
+        {activePayment && (
+  <div className="card mb-4" style={{ border: '3px solid #EAB308', backgroundColor: 'rgba(234, 179, 8, 0.1)' }}>
+    <div className="flex flex-between items-center mb-4">
+      <h2 className="text-2xl font-bold text-yellow">⚡ Complete Your Payment</h2>
+      <button 
+        onClick={() => setActivePayment(null)} 
+        className="text-gray hover:text-white"
+        title="Close (you can come back later)"
+      >
+        <X size={24} />
+      </button>
+    </div>
+
+    <div className="text-center mb-4 p-4" style={{ backgroundColor: 'rgba(0,0,0,0.3)', borderRadius: '12px' }}>
+      <div className="text-white text-sm mb-2">Send exactly this amount</div>
+      <div className="text-yellow text-4xl font-bold mb-2">{activePayment.payAmount} USDT</div>
+      <div className="text-gray text-sm">BEP20 Network ONLY</div>
+    </div>
+
+    <div className="mb-4">
+      <label className="label text-yellow">📍 Payment Address (BEP20)</label>
+      <div className="bg-gray-900 p-4 rounded-lg mb-2 border border-gray-700">
+        <div className="text-white text-sm break-all" style={{ fontFamily: 'monospace', fontSize: '0.9rem', lineHeight: '1.6' }}>
+          {activePayment.payAddress}
+        </div>
       </div>
-    );
-  };
+      <button 
+        onClick={() => copyToClipboard(activePayment.payAddress)} 
+        className="btn btn-primary btn-full flex items-center justify-center gap-2"
+      >
+        <Copy size={18} />
+        Copy Address
+      </button>
+    </div>
 
-  const UserDashboard = () => {
-    const [depositAmount, setDepositAmount] = useState('');
-    const [selectedPlan, setSelectedPlan] = useState('gold');
-    const [withdrawAmount, setWithdrawAmount] = useState('');
-    const [walletAddress, setWalletAddress] = useState(user?.walletAddress || '');
+    <div className="mb-4">
+      <label className="label text-yellow">💰 Exact Amount</label>
+      <div className="flex gap-2">
+        <input 
+          type="text" 
+          value={`${activePayment.payAmount} USDT`} 
+          readOnly 
+          className="input flex-1" 
+          style={{ fontFamily: 'monospace', fontSize: '1.1rem', fontWeight: 'bold' }} 
+        />
+        <button 
+          onClick={() => copyToClipboard(activePayment.payAmount)} 
+          className="btn btn-primary" 
+          style={{ minWidth: '120px' }}
+        >
+          <Copy size={18} className="mr-1" />
+          Copy
+        </button>
+      </div>
+    </div>
 
-    const activeInvestment = investments.find(inv => inv.status === 'active');
-    const currentBalance = user?.balance || 0;
+    <div className="bg-red-900 bg-opacity-30 border-2 border-red-500 rounded-lg p-4 mb-4">
+      <div className="flex items-start gap-2 mb-3">
+        <AlertCircle size={24} className="text-red-500 flex-shrink-0 mt-0.5" />
+        <div className="text-red-400 text-base font-bold">⚠️ CRITICAL WARNING</div>
+      </div>
+      <ul className="text-white text-sm space-y-2" style={{ listStyle: 'none', paddingLeft: '0' }}>
+        <li className="flex items-start gap-2">
+          <span className="text-red-500 font-bold">•</span>
+          <span><strong className="text-yellow">ONLY BEP20</strong> (Binance Smart Chain) - Wrong network = Permanent loss</span>
+        </li>
+        <li className="flex items-start gap-2">
+          <span className="text-red-500 font-bold">•</span>
+          <span>Send <strong className="text-yellow">EXACTLY {activePayment.payAmount} USDT</strong></span>
+        </li>
+        <li className="flex items-start gap-2">
+          <span className="text-red-500 font-bold">•</span>
+          <span>Verify address matches before sending</span>
+        </li>
+      </ul>
+    </div>
 
-    const handleDeposit = async () => {
-      if (!depositAmount || Number(depositAmount) < plans[selectedPlan].min) {
-        showMessage(`Minimum investment for ${plans[selectedPlan].name} plan is $${plans[selectedPlan].min}`, true);
-        return;
-      }
+    <div className="mb-4 bg-gray-800 rounded-lg p-3">
+      <div className="grid grid-2" style={{ gap: '1rem' }}>
+        <div>
+          <div className="text-gray text-xs mb-1">Payment ID</div>
+          <div className="text-white text-xs font-mono">{activePayment.paymentId.substring(0, 20)}...</div>
+        </div>
+        <div>
+          <div className="text-gray text-xs mb-1">Status</div>
+          <div className="text-yellow text-sm font-bold" style={{ textTransform: 'capitalize' }}>
+            {activePayment.paymentStatus}
+          </div>
+        </div>
+      </div>
+    </div>
 
-      setLoading(true);
-      try {
-        const response = await axios.post('/investments/create', {
-          plan: selectedPlan,
-          amount: Number(depositAmount)
-        });
+    <div className="space-y-3">
+      <button 
+        onClick={checkPaymentStatus} 
+        disabled={checkingPayment} 
+        className="btn btn-success btn-full flex items-center justify-center gap-2"
+        style={{ fontSize: '1.1rem', padding: '1rem' }}
+      >
+        {checkingPayment ? (
+          <>
+            <RefreshCw size={24} className="animate-spin" />
+            Checking Payment Status...
+          </>
+        ) : (
+          <>
+            <CheckCircle size={24} />
+            I've Sent Payment - Check Status Now
+          </>
+        )}
+      </button>
+      
+      <div className="text-center">
+        <button 
+          onClick={() => setActivePayment(null)} 
+          className="btn btn-text text-gray"
+        >
+          I'll Pay Later
+        </button>
+      </div>
+    </div>
 
-        if (response.data.invoiceUrl) {
-          // Create a link element and click it to ensure it works in all browsers
-          const link = document.createElement('a');
-          link.href = response.data.invoiceUrl;
-          link.target = '_blank';
-          link.rel = 'noopener noreferrer';
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-          
-          showMessage('Payment page opened in a new tab. Complete the payment to activate your investment.');
-          setShowDepositModal(false);
-          setDepositAmount('');
-          // Refresh user data after a few seconds
-          setTimeout(() => {
-            fetchUserData();
-            fetchCurrentUser();
-          }, 2000);
-        } else {
-          showMessage('Payment URL not received. Please try again.', true);
-        }
-      } catch (error) {
-        showMessage(error.response?.data?.error || 'Failed to create investment', true);
-      } finally {
-        setLoading(false);
-      }
-    };
+    <div className="text-center text-gray text-sm mt-4 p-3" style={{ backgroundColor: 'rgba(0,0,0,0.3)', borderRadius: '8px' }}>
+      💡 Investment activates automatically after confirmation (1-5 minutes)
+    </div>
+  </div>
+)}
+  
+        <div className="dashboard-header">
+          <h1 className="dashboard-title">Welcome, {user?.name}!</h1>
+          <p className="dashboard-subtitle">Manage your investments and track your earnings</p>
+        </div>
+         
+        <div className="stats-grid">
+          <div className="stat-card">
+            <div className="stat-label">Total Balance</div>
+            <div className="stat-value">${currentBalance.toFixed(2)}</div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-label">Total Deposited</div>
+            <div className="stat-value stat-value-yellow">${(user?.totalDeposited || 0).toFixed(2)}</div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-label">Total Withdrawn</div>
+            <div className="stat-value stat-value-green">${(user?.totalWithdrawn || 0).toFixed(2)}</div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-label">Active Investments</div>
+            <div className="stat-value">{investments.filter(i => i.status === 'active').length}</div>
+          </div>
+        </div>
+        {/* Referral Section */}
+<div className="card mb-4">
+  <h2 className="text-2xl font-bold text-white mb-3">🎁 Referral Program</h2>
+  <p className="text-gray mb-4">Earn 10% commission on all profits made by people you refer!</p>
+  
+  <div className="grid grid-2 mb-4">
+    <div className="stat-card">
+      <div className="stat-label">Total Referrals</div>
+      <div className="stat-value">{user?.totalReferrals || 0}</div>
+    </div>
+    <div className="stat-card">
+      <div className="stat-label">Referral Earnings</div>
+      <div className="stat-value stat-value-green">${(user?.referralEarnings || 0).toFixed(2)}</div>
+    </div>
+  </div>
 
-    const handleWithdraw = async () => {
-      if (!walletAddress) {
-        showMessage('Please enter your wallet address', true);
-        return;
-      }
+  <div className="bg-gray-800 p-4 rounded-lg mb-3">
+    <label className="label">Your Referral Code</label>
+    <div className="flex gap-2">
+      <input 
+        type="text" 
+        value={user?.referralCode || ''} 
+        readOnly 
+        className="input flex-1" 
+        style={{ fontFamily: 'monospace', fontSize: '1.2rem', fontWeight: 'bold', textAlign: 'center', letterSpacing: '2px' }} 
+      />
+      <button 
+        onClick={copyReferralCode} 
+        className="btn btn-primary" 
+        style={{ minWidth: '120px' }}
+      >
+        <Copy size={18} className="mr-1" />
+        Copy Code
+      </button>
+    </div>
+  </div>
 
-      if (Number(withdrawAmount) < 10) {
-        showMessage('Minimum withdrawal amount is $10', true);
-        return;
-      }
+  <div className="bg-gray-800 p-4 rounded-lg mb-3">
+    <label className="label">Your Referral Link</label>
+    <div className="flex gap-2">
+      <input 
+        type="text" 
+        value={`${window.location.origin}/?ref=${user?.referralCode}`} 
+        readOnly 
+        className="input flex-1" 
+        style={{ fontSize: '0.85rem' }} 
+      />
+      <button 
+        onClick={copyReferralLink} 
+        className="btn btn-primary" 
+        style={{ minWidth: '120px' }}
+      >
+        <Copy size={18} className="mr-1" />
+        Copy Link
+      </button>
+    </div>
+  </div>
 
-      if (Number(withdrawAmount) > currentBalance) {
-        showMessage('Insufficient balance', true);
-        return;
-      }
+  {referrals.length > 0 && (
+    <button 
+      onClick={() => setShowReferralModal(true)}
+      className="btn btn-primary btn-full"
+    >
+      View Your Referrals ({referrals.length})
+    </button>
+  )}
+</div>
 
-      setLoading(true);
-      try {
-        await axios.post('/transactions/withdraw', {
-          amount: Number(withdrawAmount),
-          walletAddress
-        });
+{/* Referral Modal */}
+{showReferralModal && (
+  <div className="modal-overlay">
+    <div className="modal" style={{ maxWidth: '600px' }}>
+      <div className="modal-header">
+        <h3 className="modal-title">Your Referrals</h3>
+        <button onClick={() => setShowReferralModal(false)} className="modal-close">
+          <X size={24} />
+        </button>
+      </div>
 
-        showMessage('Withdrawal request submitted successfully!');
-        setShowWithdrawModal(false);
-        setWithdrawAmount('');
-        fetchUserData();
-        fetchCurrentUser();
-      } catch (error) {
-        showMessage(error.response?.data?.error || 'Failed to process withdrawal', true);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    return (
-      <div className="gradient-bg">
-        <nav className="navbar">
-          <div className="navbar-container">
-            <div className="navbar-content">
-              <div className="navbar-brand">
-                <TrendingUp color="#EAB308" size={32} />
-                <span className="brand-text">User Dashboard</span>
+      <div className="transaction-list">
+        {referrals.map((ref) => (
+          <div key={ref._id} className="transaction-item">
+            <div className="transaction-left">
+              <div className="transaction-icon transaction-icon-bonus">
+                <Users color="#fff" size={20} />
               </div>
-              <button onClick={handleLogout} className="btn btn-primary flex items-center gap-1">
-                <LogOut size={20} />
-                <span>Logout</span>
-              </button>
+              <div className="transaction-info">
+                <div className="transaction-type">{ref.referred?.name}</div>
+                <div className="transaction-date">{new Date(ref.createdAt).toLocaleDateString()}</div>
+              </div>
+            </div>
+            <div className="transaction-right">
+              <div className="text-green font-bold">
+                +${ref.totalEarned.toFixed(2)}
+              </div>
+              <div className="text-gray text-sm">earned</div>
             </div>
           </div>
-        </nav>
+        ))}
+      </div>
+    </div>
+  </div>
+)}
 
-        <div className="container section">
-          {success && (
-            <div className="alert alert-success">
-              <CheckCircle size={20} />
-              {success}
-            </div>
-          )}
-
-          <div className="dashboard-header">
-            <h1 className="dashboard-title">Welcome, {user?.name}!</h1>
-            <p className="dashboard-subtitle">Manage your investments and track your earnings</p>
-          </div>
-
-          <div className="stats-grid">
-            <div className="stat-card">
-              <div className="stat-label">Total Balance</div>
-              <div className="stat-value">${currentBalance.toFixed(2)}</div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-label">Total Deposited</div>
-              <div className="stat-value stat-value-yellow">${(user?.totalDeposited || 0).toFixed(2)}</div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-label">Total Withdrawn</div>
-              <div className="stat-value stat-value-green">${(user?.totalWithdrawn || 0).toFixed(2)}</div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-label">Active Investments</div>
-              <div className="stat-value">{investments.filter(i => i.status === 'active').length}</div>
-            </div>
-          </div>
-
-          {activeInvestment && (
-            <div className="card mb-4">
-              <h2 className="text-2xl font-bold text-white mb-3">Active Investment</h2>
-              <div className="investment-grid">
-                <div className="investment-details">
-                  <div className="investment-item">
-                    <span className="investment-label">Plan:</span>
-                    <span className="investment-value" style={{textTransform: 'capitalize'}}>{activeInvestment.plan}</span>
-                  </div>
-                  <div className="investment-item">
-                    <span className="investment-label">Initial Amount:</span>
-                    <span className="investment-value">${activeInvestment.initialAmount}</span>
-                  </div>
-                  <div className="investment-item">
-                    <span className="investment-label">Current Value:</span>
-                    <span className="investment-value-yellow">${activeInvestment.amount.toFixed(2)}</span>
-                  </div>
-                  <div className="investment-item">
-                    <span className="investment-label">Daily Return:</span>
-                    <span className="investment-value-green">${activeInvestment.dailyReturn.toFixed(2)}</span>
-                  </div>
-                </div>
-                <div className="investment-details">
-                  <div className="investment-item">
-                    <span className="investment-label">Days Elapsed:</span>
-                    <span className="investment-value">{activeInvestment.daysElapsed} / 30</span>
-                  </div>
-                  <div className="investment-item">
-                    <span className="investment-label">ROI:</span>
-                    <span className="investment-value">{activeInvestment.roi}%</span>
-                  </div>
-                  <div className="investment-item">
-                    <span className="investment-label">Status:</span>
-                    <span className="investment-value-green" style={{textTransform: 'capitalize'}}>{activeInvestment.status}</span>
-                  </div>
-                  <div className="investment-item">
-                    <span className="investment-label">Total Profit:</span>
-                    <span className="investment-value-yellow">
-                      ${(activeInvestment.amount - activeInvestment.initialAmount).toFixed(2)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              
-              <div className="progress-container">
-                <div className="progress-label">Progress</div>
-                <div className="progress-bar">
-                  <div 
-                    className="progress-fill"
-                    style={{ width: `${(activeInvestment.daysElapsed / 30) * 100}%` }}
-                  ></div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {!activeInvestment && (
-            <div className="card mb-4 text-center">
-              <h2 className="text-2xl font-bold text-white mb-2">No Active Investment</h2>
-              <p className="text-gray mb-3">Start investing today and watch your money grow!</p>
-              <button 
-                onClick={() => setShowDepositModal(true)}
-                className="btn btn-primary"
-              >
-                Make Your First Deposit
-              </button>
-            </div>
-          )}
-
+        {activeInvestment && (
           <div className="card mb-4">
-            <div className="flex flex-between items-center mb-3">
-              <h2 className="text-2xl font-bold text-white">Recent Transactions</h2>
-              <button onClick={fetchUserData} className="text-yellow">
-                <RefreshCw size={20} />
-              </button>
-            </div>
-            <div className="transaction-list">
-              {transactions.slice(0, 5).map((tx) => (
-                <div key={tx._id} className="transaction-item">
-                  <div className="transaction-left">
-                    <div className={`transaction-icon transaction-icon-${tx.type}`}>
-                      {tx.type === 'deposit' && <DollarSign color="#fff" size={20} />}
-                      {tx.type === 'withdrawal' && <TrendingUp color="#fff" size={20} />}
-                      {tx.type === 'profit' && <TrendingUp color="#fff" size={20} />}
-                    </div>
-                    <div className="transaction-info">
-                      <div className="transaction-type">{tx.type}</div>
-                      <div className="transaction-date">{new Date(tx.createdAt).toLocaleDateString()}</div>
-                    </div>
-                  </div>
-                  <div className="transaction-right">
-                    <div className={`transaction-amount ${tx.type === 'deposit' || tx.type === 'profit' ? 'text-green' : 'text-yellow'}`}>
-                      {tx.type === 'deposit' || tx.type === 'profit' ? '+' : '-'}${tx.amount.toFixed(2)}
-                    </div>
-                    <div className={`transaction-status status-${tx.status}`}>
-                      {tx.status}
-                    </div>
-                  </div>
+            <h2 className="text-2xl font-bold text-white mb-3">Active Investment</h2>
+            <div className="investment-grid">
+              <div className="investment-details">
+                <div className="investment-item">
+                  <span className="investment-label">Plan:</span>
+                  <span className="investment-value" style={{textTransform: 'capitalize'}}>{activeInvestment.plan}</span>
                 </div>
-              ))}
-              {transactions.length === 0 && (
-                <div className="text-center text-gray p-4">No transactions yet</div>
-              )}
+                <div className="investment-item">
+                  <span className="investment-label">Initial Amount:</span>
+                  <span className="investment-value">${activeInvestment.initialAmount}</span>
+                </div>
+                <div className="investment-item">
+                  <span className="investment-label">Current Value:</span>
+                  <span className="investment-value-yellow">${activeInvestment.amount.toFixed(2)}</span>
+                </div>
+                <div className="investment-item">
+                  <span className="investment-label">Daily Return:</span>
+                  <span className="investment-value-green">${activeInvestment.dailyReturn.toFixed(2)}</span>
+                </div>
+              </div>
+              <div className="investment-details">
+                <div className="investment-item">
+                  <span className="investment-label">Days Elapsed:</span>
+                  <span className="investment-value">{activeInvestment.daysElapsed} / 30</span>
+                </div>
+                <div className="investment-item">
+                  <span className="investment-label">ROI:</span>
+                  <span className="investment-value">{activeInvestment.roi}%</span>
+                </div>
+                <div className="investment-item">
+                  <span className="investment-label">Status:</span>
+                  <span className="investment-value-green" style={{textTransform: 'capitalize'}}>{activeInvestment.status}</span>
+                </div>
+                <div className="investment-item">
+                  <span className="investment-label">Total Profit:</span>
+                  <span className="investment-value-yellow">
+                    ${(activeInvestment.amount - activeInvestment.initialAmount).toFixed(2)}
+                  </span>
+                </div>
+              </div>
+            </div>
+            
+            <div className="progress-container">
+              <div className="progress-label">Progress</div>
+              <div className="progress-bar">
+                <div 
+                  className="progress-fill"
+                  style={{ width: `${(activeInvestment.daysElapsed / 30) * 100}%` }}
+                ></div>
+              </div>
             </div>
           </div>
+        )}
 
-          <div className="grid grid-2">
+        {!activeInvestment && (
+          <div className="card mb-4 text-center">
+            <h2 className="text-2xl font-bold text-white mb-2">No Active Investment</h2>
+            <p className="text-gray mb-3">Start investing today and watch your money grow!</p>
             <button 
               onClick={() => setShowDepositModal(true)}
-              className="btn-action"
+              className="btn btn-primary"
             >
-              Make New Deposit
+              Make Your First Deposit
             </button>
-            <button 
-              onClick={() => setShowWithdrawModal(true)}
-              className="btn btn-success btn-action"
-            >
-              Request Withdrawal
+          </div>
+        )}
+
+        <div className="card mb-4">
+          <div className="flex flex-between items-center mb-3">
+            <h2 className="text-2xl font-bold text-white">Recent Transactions</h2>
+            <button onClick={fetchUserData} className="text-yellow">
+              <RefreshCw size={20} />
             </button>
+          </div>
+          <div className="transaction-list">
+            {transactions.slice(0, 5).map((tx) => (
+              <div key={tx._id} className="transaction-item">
+                <div className="transaction-left">
+                  <div className={`transaction-icon transaction-icon-${tx.type}`}>
+                    {tx.type === 'deposit' && <DollarSign color="#fff" size={20} />}
+                    {tx.type === 'withdrawal' && <TrendingUp color="#fff" size={20} />}
+                    {tx.type === 'profit' && <TrendingUp color="#fff" size={20} />}
+                  </div>
+                  <div className="transaction-info">
+                    <div className="transaction-type">{tx.type}</div>
+                    <div className="transaction-date">{new Date(tx.createdAt).toLocaleDateString()}</div>
+                  </div>
+                </div>
+                <div className="transaction-right">
+                  <div className={`transaction-amount ${tx.type === 'deposit' || tx.type === 'profit' ? 'text-green' : 'text-yellow'}`}>
+                    {tx.type === 'deposit' || tx.type === 'profit' ? '+' : '-'}${tx.amount.toFixed(2)}
+                  </div>
+                  <div className={`transaction-status status-${tx.status}`}>
+                    {tx.status}
+                  </div>
+                </div>
+              </div>
+            ))}
+            {transactions.length === 0 && (
+              <div className="text-center text-gray p-4">No transactions yet</div>
+            )}
           </div>
         </div>
 
-        {showDepositModal && (
-          <div className="modal-overlay">
-            <div className="modal">
-              <div className="modal-header">
-                <h3 className="modal-title">Make Deposit</h3>
-                <button onClick={() => setShowDepositModal(false)} className="modal-close">
-                  <X size={24} />
-                </button>
-              </div>
-
-              <div className="form-stack">
-                <div>
-                  <label className="label">Select Plan</label>
-                  <select
-                    value={selectedPlan}
-                    onChange={(e) => setSelectedPlan(e.target.value)}
-                    className="select"
-                  >
-                    <option value="gold">Gold - 30% ROI (Min: $50)</option>
-                    <option value="silver">Silver - 50% ROI (Min: $100)</option>
-                    <option value="platinum">Platinum - 90% ROI (Min: $200)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="label">Amount ($)</label>
-                  <input
-                    type="number"
-                    value={depositAmount}
-                    onChange={(e) => setDepositAmount(e.target.value)}
-                    min={plans[selectedPlan].min}
-                    placeholder={`Minimum $${plans[selectedPlan].min}`}
-                    className="input"
-                  />
-                </div>
-
-                {depositAmount && Number(depositAmount) >= plans[selectedPlan].min && (
-                  <div className="calculator-result">
-                    <div className="calculator-item">
-                      <span className="text-white">Daily Return:</span>
-                      <span className="font-bold">${calculateReturn(Number(depositAmount), selectedPlan).dailyReturn.toFixed(2)}</span>
-                    </div>
-                    <div className="calculator-item">
-                      <span className="text-white">Total After 30 Days:</span>
-                      <span className="font-bold">${calculateReturn(Number(depositAmount), selectedPlan).totalReturn.toFixed(2)}</span>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <button 
-                onClick={handleDeposit}
-                disabled={loading || !depositAmount || Number(depositAmount) < plans[selectedPlan].min}
-                className="btn btn-primary btn-full"
-              >
-                {loading ? 'Processing...' : 'Continue to Payment'}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {showWithdrawModal && (
-          <div className="modal-overlay">
-            <div className="modal">
-              <div className="modal-header">
-                <h3 className="modal-title">Request Withdrawal</h3>
-                <button onClick={() => setShowWithdrawModal(false)} className="modal-close">
-                  <X size={24} />
-                </button>
-              </div>
-
-              <div className="calculator-result mb-3">
-                <div className="text-sm text-white">Available Balance</div>
-                <div className="text-yellow text-2xl font-bold">${currentBalance.toFixed(2)}</div>
-              </div>
-
-              <div className="form-stack">
-                <div>
-                  <label className="label">Wallet Address (BTC)</label>
-                  <input
-                    type="text"
-                    value={walletAddress}
-                    onChange={(e) => setWalletAddress(e.target.value)}
-                    placeholder="Enter your BTC wallet address"
-                    className="input"
-                  />
-                </div>
-
-                <div>
-                  <label className="label">Amount ($)</label>
-                  <input
-                    type="number"
-                    value={withdrawAmount}
-                    onChange={(e) => setWithdrawAmount(e.target.value)}
-                    min={10}
-                    max={currentBalance}
-                    placeholder="Minimum $10"
-                    className="input"
-                  />
-                </div>
-              </div>
-
-              <button 
-                onClick={handleWithdraw}
-                disabled={loading || !withdrawAmount || !walletAddress || Number(withdrawAmount) < 10}
-                className="btn btn-success btn-full"
-              >
-                {loading ? 'Processing...' : 'Submit Withdrawal Request'}
-              </button>
-
-              <p className="text-gray text-sm mt-2 text-center">
-                Withdrawals are processed within 24 hours
-              </p>
-            </div>
-          </div>
-        )}
+        <div className="grid grid-2">
+          <button 
+            onClick={() => setShowDepositModal(true)}
+            className="btn-action"
+          >
+            Make New Deposit
+          </button>
+          <button 
+            onClick={() => setShowWithdrawModal(true)}
+            className="btn btn-success btn-action"
+          >
+            Request Withdrawal
+          </button>
+        </div>
       </div>
-    );
-  };
+
+      {showDepositModal && (
+        <div className="modal-overlay">
+          <div className="modal">
+            <div className="modal-header">
+              <h3 className="modal-title">Make Deposit</h3>
+              <button onClick={() => setShowDepositModal(false)} className="modal-close">
+                <X size={24} />
+              </button>
+            </div>
+
+            <div className="form-stack">
+              <div>
+                <label className="label">Select Plan</label>
+                <select
+                  value={selectedPlan}
+                  onChange={(e) => setSelectedPlan(e.target.value)}
+                  className="select"
+                >
+                  <option value="gold">Gold - 30% ROI (Min: $50)</option>
+                  <option value="silver">Silver - 50% ROI (Min: $100)</option>
+                  <option value="platinum">Platinum - 90% ROI (Min: $200)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="label">Amount ($)</label>
+                <input
+                  type="number"
+                  value={depositAmount}
+                  onChange={(e) => setDepositAmount(e.target.value)}
+                  min={plans[selectedPlan].min}
+                  placeholder={`Minimum $${plans[selectedPlan].min}`}
+                  className="input"
+                />
+              </div>
+
+              {depositAmount && Number(depositAmount) >= plans[selectedPlan].min && (
+                <div className="calculator-result">
+                  <div className="calculator-item">
+                    <span className="text-white">Daily Return:</span>
+                    <span className="font-bold">${calculateReturn(Number(depositAmount), selectedPlan).dailyReturn.toFixed(2)}</span>
+                  </div>
+                  <div className="calculator-item">
+                    <span className="text-white">Total After 30 Days:</span>
+                    <span className="font-bold">${calculateReturn(Number(depositAmount), selectedPlan).totalReturn.toFixed(2)}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button 
+              onClick={handleDeposit}
+              disabled={loading || !depositAmount || Number(depositAmount) < plans[selectedPlan].min}
+              className="btn btn-primary btn-full"
+            >
+              {loading ? 'Processing...' : 'Continue to Payment'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {showWithdrawModal && (
+        <div className="modal-overlay">
+          <div className="modal">
+            <div className="modal-header">
+              <h3 className="modal-title">Request Withdrawal</h3>
+              <button onClick={() => setShowWithdrawModal(false)} className="modal-close">
+                <X size={24} />
+              </button>
+            </div>
+
+            <div className="calculator-result mb-3">
+              <div className="text-sm text-white">Available Balance</div>
+              <div className="text-yellow text-2xl font-bold">${currentBalance.toFixed(2)}</div>
+            </div>
+
+            <div className="form-stack">
+              <div>
+                <label className="label">Wallet Address (USDT BEP20)</label>
+                <input
+                  type="text"
+                  value={walletAddress}
+                  onChange={(e) => setWalletAddress(e.target.value)}
+                  placeholder="Enter your USDT BEP20 wallet address"
+                  className="input"
+                />
+              </div>
+
+              <div>
+                <label className="label">Amount ($)</label>
+                <input
+                  type="number"
+                  value={withdrawAmount}
+                  onChange={(e) => setWithdrawAmount(e.target.value)}
+                  min={10}
+                  max={currentBalance}
+                  placeholder="Minimum $10"
+                  className="input"
+                />
+              </div>
+            </div>
+
+            <button 
+              onClick={handleWithdraw}
+              disabled={loading || !withdrawAmount || !walletAddress || Number(withdrawAmount) < 10}
+              className="btn btn-success btn-full"
+            >
+              {loading ? 'Processing...' : 'Submit Withdrawal Request'}
+            </button>
+
+            <p className="text-gray text-sm mt-2 text-center">
+              Withdrawals are processed within 24 hours
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* {showPaymentModal && paymentDetails && <PaymentDetailsModal />} */}
+    </div>
+  );
+};
 
   const AdminDashboard = () => {
     const [activeTab, setActiveTab] = useState('overview');
@@ -1261,7 +1671,12 @@ const App = () => {
       {currentView === 'landing' && <LandingPage />}
       {currentView === 'login' && <LoginPage />}
       {currentView === 'register' && <RegisterPage />}
-      {currentView === 'userDashboard' && user && <UserDashboard />}
+      {currentView === 'userDashboard' && user && (
+  <UserDashboard 
+    activePayment={activePayment}
+    setActivePayment={setActivePayment}
+  />
+)}
       {currentView === 'adminDashboard' && user?.isAdmin && <AdminDashboard />}
     </div>
   );

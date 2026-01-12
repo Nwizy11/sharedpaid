@@ -981,6 +981,9 @@ body {
 .flex-center { align-items: center; justify-content: center; }
 .flex-between { justify-content: space-between; }
 .items-center { align-items: center; }
+.transaction-icon-bonus {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+}
 
 /* Responsive */
 @media (max-width: 768px) {
